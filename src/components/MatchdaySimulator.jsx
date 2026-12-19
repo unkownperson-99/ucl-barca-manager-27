@@ -46,23 +46,66 @@ function buildHighlightSchedule() {
 function useSmoothPosition(target, duration) {
   const [position, setPosition] = useState(target);
   const currentRef = useRef(target);
+  const targetRef = useRef(target);
+  const velocityRef = useRef({ x: 0, y: 0 });
+  targetRef.current = target;
 
   useEffect(() => {
-    const from = currentRef.current;
-    if (from.x === target.x && from.y === target.y) return undefined;
+    const omega = 4 / (duration / 1000);
+    const current = currentRef.current;
+    const velocity = velocityRef.current;
+    const destination = targetRef.current;
+    if (
+      Math.abs(destination.x - current.x) < 0.005 &&
+      Math.abs(destination.y - current.y) < 0.005 &&
+      Math.abs(velocity.x) < 0.005 &&
+      Math.abs(velocity.y) < 0.005
+    ) {
+      return undefined;
+    }
 
-    const startTime = performance.now();
+    let previousTime;
     let frameId;
     const animate = (time) => {
-      const progress = Math.min(1, (time - startTime) / duration);
-      const eased = 1 - (1 - progress) ** 3;
-      const next = {
-        x: from.x + (target.x - from.x) * eased,
-        y: from.y + (target.y - from.y) * eased,
-      };
-      currentRef.current = next;
-      setPosition(next);
-      if (progress < 1) frameId = window.requestAnimationFrame(animate);
+      const deltaTime =
+        previousTime === undefined ? 0 : Math.min((time - previousTime) / 1000, 0.05);
+      previousTime = time;
+
+      if (deltaTime > 0) {
+        const current = currentRef.current;
+        const velocity = velocityRef.current;
+        const destination = targetRef.current;
+        const acceleration = {
+          x: omega * omega * (destination.x - current.x) - 2 * omega * velocity.x,
+          y: omega * omega * (destination.y - current.y) - 2 * omega * velocity.y,
+        };
+        const nextVelocity = {
+          x: velocity.x + acceleration.x * deltaTime,
+          y: velocity.y + acceleration.y * deltaTime,
+        };
+        const next = {
+          x: current.x + nextVelocity.x * deltaTime,
+          y: current.y + nextVelocity.y * deltaTime,
+        };
+
+        if (
+          Math.abs(destination.x - next.x) < 0.005 &&
+          Math.abs(destination.y - next.y) < 0.005 &&
+          Math.abs(nextVelocity.x) < 0.005 &&
+          Math.abs(nextVelocity.y) < 0.005
+        ) {
+          currentRef.current = destination;
+          velocityRef.current = { x: 0, y: 0 };
+          setPosition(destination);
+        } else {
+          currentRef.current = next;
+          velocityRef.current = nextVelocity;
+          setPosition(next);
+          frameId = window.requestAnimationFrame(animate);
+        }
+      } else {
+        frameId = window.requestAnimationFrame(animate);
+      }
     };
 
     frameId = window.requestAnimationFrame(animate);
@@ -193,13 +236,10 @@ export const MatchdaySimulator = ({
   // 2D Radar coordinates
   const [ballPos, setBallPos] = useState({ x: 50, y: 50 });
   const [ballZone, setBallZone] = useState('mid');
-  const animatedBallPos = useSmoothPosition(
-    ballPos,
-    speed === 4 ? 300 : speed === 2 ? 420 : 600
-  );
+  const animatedBallPos = useSmoothPosition(ballPos, 900);
   const animatedZoneShift = useSmoothPosition(
     { x: ballZone === 'att' ? 14 : ballZone === 'def' ? -14 : 0, y: 0 },
-    650
+    1200
   );
 
   // Shouts
@@ -698,18 +738,20 @@ export const MatchdaySimulator = ({
           return Math.round(prevPoss * 0.8 + target * 0.2);
         });
 
-        const barcaHasBall = Math.random() * 100 < mods.possessionBias;
-        const zoneRoll = Math.random();
-        if (barcaHasBall) {
-          const x = zoneRoll > 0.45 ? 68 + Math.random() * 22 : 42 + Math.random() * 26;
-          const y = 18 + Math.random() * 64;
-          setBallPos({ x, y });
-          setBallZone(x > 65 ? 'att' : 'mid');
-        } else {
-          const x = zoneRoll > 0.45 ? 12 + Math.random() * 24 : 35 + Math.random() * 25;
-          const y = 18 + Math.random() * 64;
-          setBallPos({ x, y });
-          setBallZone(x < 34 ? 'def' : 'mid');
+        if (nextMin % speed === 0) {
+          const barcaHasBall = Math.random() * 100 < mods.possessionBias;
+          const zoneRoll = Math.random();
+          if (barcaHasBall) {
+            const x = zoneRoll > 0.45 ? 68 + Math.random() * 22 : 42 + Math.random() * 26;
+            const y = 18 + Math.random() * 64;
+            setBallPos({ x, y });
+            setBallZone(x > 65 ? 'att' : 'mid');
+          } else {
+            const x = zoneRoll > 0.45 ? 12 + Math.random() * 24 : 35 + Math.random() * 25;
+            const y = 18 + Math.random() * 64;
+            setBallPos({ x, y });
+            setBallZone(x < 34 ? 'def' : 'mid');
+          }
         }
 
         // Player Career: auto-sub Pro on at 60' if named as BENCH_SUB
