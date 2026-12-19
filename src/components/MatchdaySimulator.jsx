@@ -43,6 +43,35 @@ function buildHighlightSchedule() {
   return [jitter(18), jitter(40), jitter(65), jitter(82)];
 }
 
+function useSmoothPosition(target, duration) {
+  const [position, setPosition] = useState(target);
+  const currentRef = useRef(target);
+
+  useEffect(() => {
+    const from = currentRef.current;
+    if (from.x === target.x && from.y === target.y) return undefined;
+
+    const startTime = performance.now();
+    let frameId;
+    const animate = (time) => {
+      const progress = Math.min(1, (time - startTime) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      const next = {
+        x: from.x + (target.x - from.x) * eased,
+        y: from.y + (target.y - from.y) * eased,
+      };
+      currentRef.current = next;
+      setPosition(next);
+      if (progress < 1) frameId = window.requestAnimationFrame(animate);
+    };
+
+    frameId = window.requestAnimationFrame(animate);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [target.x, target.y, duration]);
+
+  return position;
+}
+
 export const MatchdaySimulator = ({
   isPlayerCareer = false,
   campaignStatus = 'ACTIVE',
@@ -164,6 +193,14 @@ export const MatchdaySimulator = ({
   // 2D Radar coordinates
   const [ballPos, setBallPos] = useState({ x: 50, y: 50 });
   const [ballZone, setBallZone] = useState('mid');
+  const animatedBallPos = useSmoothPosition(
+    ballPos,
+    speed === 4 ? 300 : speed === 2 ? 420 : 600
+  );
+  const animatedZoneShift = useSmoothPosition(
+    { x: ballZone === 'att' ? 14 : ballZone === 'def' ? -14 : 0, y: 0 },
+    650
+  );
 
   // Shouts
   const [activeShout, setActiveShout] = useState(null);
@@ -1161,7 +1198,7 @@ export const MatchdaySimulator = ({
   }
 
   // Generate 22 tactical radar positions dynamically based on ballZone
-  const zoneShift = ballZone === 'att' ? 14 : ballZone === 'def' ? -14 : 0;
+  const zoneShift = animatedZoneShift.x;
   const barcaDots = [
     { x: 7, y: 50 },
     { x: 24 + zoneShift * 0.4, y: 20 },
@@ -1576,7 +1613,6 @@ export const MatchdaySimulator = ({
                     fill={idx === 0 ? '#F59E0B' : '#00FF87'}
                     stroke="#0A0C0E"
                     strokeWidth="0.45"
-                    className="transition-all duration-300"
                   />
                 ))}
 
@@ -1589,18 +1625,16 @@ export const MatchdaySimulator = ({
                     fill={idx === 0 ? '#7A8591' : opponent.primaryColor}
                     stroke="#F4F6F8"
                     strokeWidth="0.45"
-                    className="transition-all duration-300"
                   />
                 ))}
 
                 <circle
-                  cx={ballPos.x}
-                  cy={ballPos.y * 0.6}
-                  r="1.7"
+                  cx={animatedBallPos.x}
+                  cy={animatedBallPos.y * 0.6}
+                  r="0.95"
                   fill="#F4F6F8"
-                  stroke="#00FF87"
-                  strokeWidth="0.6"
-                  className="transition-all duration-200"
+                  stroke="#0A0C0E"
+                  strokeWidth="0.5"
                 />
               </svg>
             </div>
